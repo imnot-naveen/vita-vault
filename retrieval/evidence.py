@@ -2,6 +2,7 @@
 
 import hashlib
 import re
+from urllib.parse import urlsplit
 
 from retrieval.identifiers import RELEASE_VERSION, error_codes, release_versions
 
@@ -181,6 +182,11 @@ def decide_evidence(retrieval, review):
                 elif any(match['negation'] is None for match in SPONTANEOUS_RECOVERY.finditer(quote)):
                     support = 'symptoms_only'
                     reason = 'The quoted recovery was reported as spontaneous.'
+                elif payload.get('source') == 'github' or urlsplit(payload['url']).hostname == 'github.com':
+                    # The index stores comment text without its author. A mention in
+                    # the quote may be the person addressed rather than the speaker.
+                    claim = 'A participant in the linked discussion reported this outcome.'
+                    reason = 'The quoted passage describes an observed outcome.'
             if relevance == 'irrelevant':
                 if support != 'none' or applicability != 'not_applicable' or claim.strip():
                     raise ValueError('Irrelevant passages cannot carry a supported claim.')

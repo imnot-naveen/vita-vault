@@ -105,6 +105,27 @@ class EvidenceTests(unittest.TestCase):
         self.review['requested_support'] = 'reported_remedy'
         self.assertEqual(self.decide()['status'], 'supported_answer')
 
+    def test_github_reported_outcome_keeps_quote_without_crediting_a_mention(self):
+        url = 'https://github.com/example/project/issues/1'
+        quote = '@helper Thanks! Removing the old driver fixed the mount error.'
+        self.source['payload'].update(url=url, chunk=quote)
+        self.assessment.update(
+            url=url, passage_sha256=passage_hash(quote), support='reported_success',
+            claim='@helper said removing the old driver fixed the error.',
+            reason='The reporter @helper confirmed the fix.', evidence_quote=quote,
+        )
+        self.review['requested_support'] = 'reported_remedy'
+
+        result = self.decide()
+
+        self.assertEqual(result['status'], 'supported_answer')
+        claim = result['permitted_claims'][0]
+        self.assertEqual(claim['url'], url)
+        self.assertEqual(claim['evidence_quote'], quote)
+        self.assertIn('participant', claim['claim'])
+        self.assertNotIn('@helper', claim['claim'])
+        self.assertNotIn('@helper', result['related_sources'][0]['reason'])
+
     def test_retry_only_version_does_not_support_a_release_but_an_explicit_fix_does(self):
         retry = 'PSP ISO downloads failed with files in wrong order. Retry with PKGj 0.51.'
         fixed = f'{retry} A later update says fixed in PKGj v0.51.'

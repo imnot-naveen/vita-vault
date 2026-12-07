@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 from qdrant_client import QdrantClient, models
 
 import config
-from retrieval.identifiers import error_codes
+from retrieval.identifiers import error_codes, vita_file_paths
 
 # BAAI's short-query-to-passage instruction; passages remain unprefixed.
 QUERY_PREFIX = 'Represent this sentence for searching relevant passages: '
@@ -21,13 +21,15 @@ QUERY_PREFIX = 'Represent this sentence for searching relevant passages: '
 def query_identifiers(question):
     codes = error_codes(question)
     firmware = set(re.findall(r'\b(?:firmware|fw)\s*(?:version\s*)?[:=]?\s*(3\.\d{2})\b', question, re.IGNORECASE))
-    return sorted(codes | firmware)
+    return sorted(codes | firmware | vita_file_paths(question))
 
 
 def matching_identifiers(payload, identifiers):
     text = str(payload.get('title', '')) + '\n' + str(payload.get('chunk', ''))
+    paths = vita_file_paths(text) if any(':' in value for value in identifiers) else set()
     return [value for value in identifiers
-            if re.search(r'(?<![\w.])' + re.escape(value) + r'(?!\w|\.\d)', text, re.IGNORECASE)]
+            if (value in paths if ':' in value else
+                re.search(r'(?<![\w.])' + re.escape(value) + r'(?!\w|\.\d)', text, re.IGNORECASE))]
 
 
 class RetrievalError(RuntimeError):
@@ -100,17 +102,20 @@ class Retriever:
         if (not isinstance(vectors, models.VectorParams) or vectors.size != config.VECTOR_SIZE
                 or vectors.distance != models.Distance.COSINE):
             raise RetrievalError('Expected one unnamed cosine vector matching VECTOR_SIZE; check collection configuration.')
+        identifiers = query_identifiers(question)
+        # Keep room for an exact path match even when only one result is requested.
+        candidate_limit = max(limit * 4, 20) if any(':' in value for value in identifiers) else limit * 4
         hits = self.client.query_points(
             collection_name=config.COLLECTION_NAME,
-            query=self._embed(question), limit=limit * 4,
+            query=self._embed(question), limit=candidate_limit,
             with_payload=True, with_vectors=False, score_threshold=min_score,
         ).points
-        identifiers = query_identifiers(question)
-        hits.sort(key=lambda hit: (len(matching_identifiers(hit.payload or {}, identifiers)), hit.score), reverse=True)
+        ranked_hits = [(hit, matching_identifiers(hit.payload or {}, identifiers)) for hit in hits]
+        ranked_hits.sort(key=lambda ranked: (len(ranked[1]), ranked[0].score), reverse=True)
         sources = []
         seen_urls = set()
         skipped = {'missing_passage': 0, 'invalid_source_url': 0, 'duplicate_source': 0}
-        for hit in hits:
+        for hit, matches in ranked_hits:
             payload = hit.payload or {}
             text, url = payload.get('chunk'), payload.get('url')
             if not isinstance(text, str) or not text.strip():
@@ -124,7 +129,7 @@ class Retriever:
                 continue
             seen_urls.add(url)
             sources.append({'point_id': hit.id, 'score': hit.score,
-                            'matching_query_identifiers': matching_identifiers(payload, identifiers),
+                            'matching_query_identifiers': matches,
                             'payload': payload})
             if len(sources) == limit:
                 break

@@ -78,6 +78,23 @@ class RetrievalTests(unittest.TestCase):
         self.assertEqual(result['sources'][0]['matching_query_identifiers'], ['3.73'])
         self.assertEqual(len(result['sources']), 2)
 
+    def test_exact_vita_file_path_beats_higher_scoring_cosine_neighbors(self):
+        for point_id, text in enumerate((
+            'Paste is disabled in UX0:/tai/config.txt.bak.',
+            'Paste is disabled in UR0:/tai/config.txt.',
+            'Paste is disabled in ux0:.',
+            'Paste is disabled between partitions.',
+        ), start=1):
+            self.add(point_id, f'https://example.com/other/{point_id}', text=text, similarity=0.99)
+        self.add(5, 'https://example.com/exact', text='Unable to move ux0:/tai/config.txt.', similarity=0.8)
+
+        result = self.retriever.search('What release fixed moving UX0:tai/Config.TXT to ur0:?', limit=1)
+
+        self.assertEqual(result['query_identifiers'], ['ux0:tai/config.txt'])
+        self.assertEqual([source['point_id'] for source in result['sources']], [5])
+        self.assertEqual(result['sources'][0]['matching_query_identifiers'], ['ux0:tai/config.txt'])
+        self.assertAlmostEqual(result['sources'][0]['score'], 0.8, places=5)
+
     def test_invalid_inputs_fail_before_embedding(self):
         for kwargs in ({'question': ' '}, {'question': 'test', 'limit': 0},
                        {'question': 'test', 'limit': 21}, {'question': 'test', 'min_score': float('nan')}):

@@ -6,7 +6,7 @@ import math
 from retrieval.evidence import ALLOWED_SUPPORT, SUPPORT, decide_evidence, passage_hash
 
 
-PROMPT_VERSION = 'vita-evidence-v18'
+PROMPT_VERSION = 'vita-evidence-v20'
 FUNCTION_NAME = 'review_passages'
 ENDPOINT = 'https://openrouter.ai/api/v1/chat/completions'
 ROW_FIELDS = {'source_index', 'relevance', 'applicability', 'support', 'claim',
@@ -42,7 +42,12 @@ Classify the question before reviewing the passages.
 Do not turn ordinary requests for help into demands for independent confirmation.
 
 Use one continuous verbatim evidence_quote for reported_success, guidance, and
-explanations. Copy the action and its actual outcome together for a remedy.
+explanations. For a remedy, find the shortest exact sentence or continuous span
+in which the same speaker connects the action to its observed outcome. If one
+sentence supports the claim, copy only that sentence. Never append another
+comment or insert an ellipsis. Refer to the person whose words you quoted as
+the reporter without naming them in the claim or reason. A handle in the text
+of a reply may identify the person addressed. Keep the actual quote verbatim.
 Omit evidence_start from every row except a documented_release row answering a
 release lookup. An opening excerpt on any other support label invalidates the
 whole review. Before calling the tool, check that each row follows this rule.
@@ -160,7 +165,8 @@ def _schema(source_count):
         )},
         'claim': {'type': 'string'},
         'evidence_quote': {'type': 'string', 'description': (
-            'A verbatim continuous quote. When evidence_start is present, copy only the unique '
+            'The shortest verbatim continuous quote that supports the claim. Never join snippets with an ellipsis. '
+            'When evidence_start is present, copy only the unique '
             'ending excerpt containing the release evidence, after the opening excerpt.'
         )},
         'evidence_start': {'type': 'string', 'description': (
